@@ -1,0 +1,443 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#0b1220">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<title>4분할 베팅</title>
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><text y='26' font-size='26'>🎲</text></svg>">
+<style>
+  *, *::before, *::after { box-sizing: border-box; }
+  :root {
+    --bg: #0b1220;
+    --line: rgba(255,255,255,.10);
+    --txt: #e8edf7;
+    --dim: #8a97ad;
+    --p0: #ef4444;
+    --p1: #3b82f6;
+    --p2: #f59e0b;
+    --p3: #22c55e;
+    --pot: 42vmin;
+  }
+  html, body {
+    margin: 0; height: 100%;
+    background: var(--bg); color: var(--txt);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans KR", system-ui, sans-serif;
+    overscroll-behavior: none;
+    -webkit-text-size-adjust: 100%;
+  }
+  body { user-select: none; -webkit-user-select: none; touch-action: manipulation; }
+
+  #table {
+    position: fixed; inset: 0;
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    grid-template-rows: 1fr 1fr;
+    gap: 2px;
+    background: var(--line);
+    padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+  }
+
+  /* ---------- 자리 ---------- */
+  .seat {
+    position: relative;
+    background: var(--bg);
+    display: flex; flex-direction: column;
+    align-items: center; justify-content: center;
+    gap: 1.2vmin;
+    padding: 2.5vmin;
+    overflow: hidden;
+    transition: background .18s ease, opacity .18s ease;
+  }
+  .seat[data-seat="0"], .seat[data-seat="1"] { transform: rotate(180deg); }
+  .seat::after {
+    content: ""; position: absolute; inset: 0; pointer-events: none;
+    border: 3px solid transparent; transition: border-color .18s ease, box-shadow .18s ease;
+  }
+  .seat.active::after { border-color: var(--c); box-shadow: inset 0 0 12vmin -4vmin var(--c); }
+  .seat.active { background: color-mix(in srgb, var(--c) 9%, var(--bg)); }
+  .seat:not(.active) { opacity: .38; }
+  .seat[data-seat="0"] { --c: var(--p0); }
+  .seat[data-seat="1"] { --c: var(--p1); }
+  .seat[data-seat="2"] { --c: var(--p2); }
+  .seat[data-seat="3"] { --c: var(--p3); }
+
+  .name {
+    font-size: 4.2vmin; font-weight: 700; letter-spacing: .02em;
+    color: var(--c);
+    background: none; border: 0; padding: .2em .4em; text-align: center;
+    max-width: 90%; font-family: inherit;
+  }
+  .name:focus { outline: 1px dashed var(--c); border-radius: 6px; }
+  .chips { font-size: 3.2vmin; color: var(--dim); font-variant-numeric: tabular-nums; }
+  .chips b { color: var(--txt); font-weight: 600; }
+
+  .bet {
+    width: 82%; max-width: 46vmin;
+    font-size: 10.5vmin; font-weight: 800; text-align: center;
+    font-variant-numeric: tabular-nums;
+    color: var(--txt); background: rgba(255,255,255,.05);
+    border: 2px solid var(--line); border-radius: 3vmin;
+    padding: .12em .1em; font-family: inherit;
+    -moz-appearance: textfield;
+  }
+  .bet::-webkit-outer-spin-button, .bet::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
+  .bet:focus { outline: none; border-color: var(--c); }
+  .seat.allin .bet { color: var(--c); }
+
+  .hint { font-size: 2.7vmin; color: var(--dim); min-height: 1.2em; text-align: center; }
+  .seat.allin .hint { color: var(--c); font-weight: 700; }
+
+  .row { display: flex; gap: 1.5vmin; width: 82%; max-width: 46vmin; }
+  button { font-family: inherit; -webkit-tap-highlight-color: transparent; }
+  .btn {
+    flex: 1; border: 0; border-radius: 2.4vmin;
+    padding: 1.6vmin 0; font-size: 3.1vmin; font-weight: 700;
+    background: rgba(255,255,255,.08); color: var(--txt);
+    transition: transform .08s ease, filter .12s ease;
+  }
+  .btn:active { transform: scale(.96); }
+  .btn.ghost { flex: 0 0 30%; color: var(--dim); }
+  .btn.go { background: var(--c); color: #0b1220; }
+
+  /* 대기 중인 자리는 이름/칩만 남기고 조작부를 감춘다 */
+  .waiting { display: none; font-size: 3vmin; font-weight: 700; color: var(--dim); padding: 1.5vmin; }
+  .seat:not(.active) .waiting { display: block; }
+  .seat:not(.active) .bet,
+  .seat:not(.active) .hint,
+  .seat:not(.active) .row { display: none; }
+
+  /* ---------- 팟 ---------- */
+  #pot {
+    position: absolute; top: 50%; left: 50%; translate: -50% -50%;
+    width: var(--pot); height: var(--pot); border-radius: 50%;
+    background: radial-gradient(circle at 50% 50%, #16233b, #0d1626 70%);
+    border: 2px solid rgba(255,255,255,.16);
+    box-shadow: 0 0 0 1px rgba(0,0,0,.5), 0 1vmin 4vmin rgba(0,0,0,.55);
+    display: flex; flex-direction: column;
+    align-items: center; justify-content: center;
+    gap: .4vmin; z-index: 5;
+  }
+  #pot:active { filter: brightness(1.25); }
+  .pot-face { display: flex; flex-direction: column; align-items: center; line-height: 1.05; }
+  .pot-face.flip { transform: rotate(180deg); }
+  .pot-label { font-size: 2.4vmin; letter-spacing: .28em; color: var(--dim); }
+  .pot-val { font-size: 6.2vmin; font-weight: 800; font-variant-numeric: tabular-nums; }
+  .pot-turn { font-size: 2.2vmin; font-weight: 700; margin-top: .2vmin; }
+
+  /* ---------- 오버레이 ---------- */
+  #sheet {
+    position: fixed; inset: 0; z-index: 20; display: none;
+    background: rgba(5,9,17,.86); backdrop-filter: blur(6px);
+    align-items: center; justify-content: center; padding: 5vmin;
+  }
+  #sheet.open { display: flex; }
+  .card {
+    width: min(92vw, 420px); max-height: 88vh; overflow-y: auto;
+    background: #121b2c; border: 1px solid var(--line); border-radius: 18px;
+    padding: 18px; display: flex; flex-direction: column; gap: 14px;
+  }
+  .card h2 { margin: 0; font-size: 17px; }
+  .card h3 { margin: 6px 0 0; font-size: 13px; color: var(--dim); font-weight: 600; }
+  .field { display: flex; align-items: center; gap: 10px; }
+  .field label { flex: 1; font-size: 14px; color: var(--dim); }
+  .field input {
+    width: 120px; padding: 10px; font-size: 16px; text-align: right;
+    background: rgba(255,255,255,.06); border: 1px solid var(--line);
+    border-radius: 10px; color: var(--txt); font-family: inherit;
+  }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .mbtn {
+    padding: 12px; border: 0; border-radius: 12px; font-size: 14px; font-weight: 700;
+    background: rgba(255,255,255,.08); color: var(--txt);
+  }
+  .mbtn.win0 { background: var(--p0); color: #0b1220; }
+  .mbtn.win1 { background: var(--p1); color: #0b1220; }
+  .mbtn.win2 { background: var(--p2); color: #0b1220; }
+  .mbtn.win3 { background: var(--p3); color: #0b1220; }
+  .mbtn.danger { color: #fca5a5; }
+  .log { font-size: 12px; color: var(--dim); line-height: 1.7; max-height: 22vh; overflow-y: auto; }
+</style>
+</head>
+<body>
+
+<div id="table">
+  <section class="seat" data-seat="0"></section>
+  <section class="seat" data-seat="1"></section>
+  <section class="seat" data-seat="2"></section>
+  <section class="seat" data-seat="3"></section>
+
+  <div id="pot">
+    <div class="pot-face flip">
+      <span class="pot-label">POT</span>
+      <span class="pot-val">0</span>
+      <span class="pot-turn"></span>
+    </div>
+    <div class="pot-face">
+      <span class="pot-label">POT</span>
+      <span class="pot-val">0</span>
+      <span class="pot-turn"></span>
+    </div>
+  </div>
+</div>
+
+<div id="sheet">
+  <div class="card">
+    <h2>설정 / 정산</h2>
+
+    <div class="field">
+      <label for="f-base">기본베팅 (탭 1회)</label>
+      <input id="f-base" type="number" inputmode="numeric" min="1">
+    </div>
+    <div class="field">
+      <label for="f-start">시작 칩</label>
+      <input id="f-start" type="number" inputmode="numeric" min="0">
+    </div>
+
+    <h3>팟 지급 (승자 선택)</h3>
+    <div class="grid2" id="winners"></div>
+
+    <h3>진행</h3>
+    <div class="grid2">
+      <button class="mbtn" id="m-undo">↩︎ 마지막 베팅 취소</button>
+      <button class="mbtn" id="m-turn">▶︎ 턴 넘기기</button>
+      <button class="mbtn danger" id="m-clearpot">팟 0으로</button>
+      <button class="mbtn danger" id="m-reset">게임 초기화</button>
+    </div>
+
+    <h3>기록</h3>
+    <div class="log" id="log"></div>
+
+    <button class="mbtn" id="m-close">닫기</button>
+  </div>
+</div>
+
+<script>
+(function () {
+  "use strict";
+
+  var KEY = "split-bet-v1";
+  var ORDER = [0, 1, 3, 2];              // 시계방향: 좌상 → 우상 → 우하 → 좌하
+  var COLORS = ["--p0", "--p1", "--p2", "--p3"];
+  var DEFAULT_NAMES = ["1번", "2번", "4번", "3번"];   // 자리 순서(좌상/우상/좌하/우하) → 시계방향 차례
+
+  var S = load();
+
+  function fresh() {
+    return {
+      names: DEFAULT_NAMES.slice(),
+      chips: [1000, 1000, 1000, 1000],
+      pending: [0, 0, 0, 0],
+      pot: 0,
+      turn: 0,
+      base: 100,
+      start: 1000,
+      log: []
+    };
+  }
+  function load() {
+    try {
+      var raw = localStorage.getItem(KEY);
+      if (!raw) return fresh();
+      var s = JSON.parse(raw), d = fresh();
+      for (var k in d) if (!(k in s)) s[k] = d[k];
+      return s;
+    } catch (e) { return fresh(); }
+  }
+  function save() {
+    try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) {}
+  }
+  function fmt(n) { return (n || 0).toLocaleString("ko-KR"); }
+  function nextSeat(seat) { return ORDER[(ORDER.indexOf(seat) + 1) % ORDER.length]; }
+
+  /* ---------- 자리 UI 생성 ---------- */
+  var seats = [];
+  [].forEach.call(document.querySelectorAll(".seat"), function (el) {
+    var i = +el.dataset.seat;
+    el.innerHTML =
+      '<input class="name" value="" maxlength="8">' +
+      '<div class="chips">칩 <b>0</b></div>' +
+      '<input class="bet" type="number" inputmode="numeric" pattern="[0-9]*" min="0" value="0">' +
+      '<div class="hint"></div>' +
+      '<div class="row">' +
+        '<button class="btn ghost act-clear">지우기</button>' +
+        '<button class="btn go act-go">최종결정</button>' +
+      '</div>' +
+      '<div class="waiting">대기 중</div>';
+
+    var refs = {
+      el: el,
+      name: el.querySelector(".name"),
+      chips: el.querySelector(".chips b"),
+      bet: el.querySelector(".bet"),
+      hint: el.querySelector(".hint")
+    };
+    seats.push(refs);
+
+    /* 빈 곳 아무데나 탭 → 기본베팅 누적 */
+    el.addEventListener("pointerdown", function (ev) {
+      if (i !== S.turn) return;
+      if (ev.target.closest(".name, .bet, .btn")) return;
+      addBet(i, S.base);
+    });
+
+    refs.name.addEventListener("change", function () {
+      S.names[i] = refs.name.value.trim() || DEFAULT_NAMES[i];
+      render(); save();
+    });
+    refs.name.addEventListener("keydown", function (e) { if (e.key === "Enter") refs.name.blur(); });
+
+    refs.bet.addEventListener("input", function () {
+      var v = parseInt(String(refs.bet.value).replace(/[^0-9]/g, ""), 10);
+      if (isNaN(v)) v = 0;
+      S.pending[i] = Math.min(v, S.chips[i]);
+      if (S.pending[i] !== v) refs.bet.value = S.pending[i];
+      paint(); save();
+    });
+    refs.bet.addEventListener("focus", function () { refs.bet.select(); });
+
+    el.querySelector(".act-clear").addEventListener("click", function () {
+      if (i !== S.turn) return;
+      S.pending[i] = 0; render(); save();
+    });
+    el.querySelector(".act-go").addEventListener("click", function () {
+      if (i !== S.turn) return;
+      commit(i);
+    });
+  });
+
+  function addBet(i, amount) {
+    S.pending[i] = Math.min(S.pending[i] + amount, S.chips[i]);
+    render(); save();
+    if (navigator.vibrate) navigator.vibrate(8);
+  }
+
+  function commit(i) {
+    var amt = Math.min(S.pending[i], S.chips[i]);
+    S.chips[i] -= amt;
+    S.pot += amt;
+    S.pending[i] = 0;
+    S.log.unshift({ seat: i, amt: amt });
+    if (S.log.length > 40) S.log.pop();
+    S.turn = nextSeat(i);
+    document.activeElement && document.activeElement.blur();
+    render(); save();
+    if (navigator.vibrate) navigator.vibrate(amt > 0 ? [12, 40, 12] : 8);
+  }
+
+  function undo() {
+    var last = S.log.shift();
+    if (!last) return;
+    S.chips[last.seat] += last.amt;
+    S.pot -= last.amt;
+    S.pending[last.seat] = 0;
+    S.turn = last.seat;
+    render(); save();
+  }
+
+  /* ---------- 렌더 ---------- */
+  function paint() {
+    seats.forEach(function (r, i) {
+      var active = i === S.turn;
+      r.el.classList.toggle("active", active);
+      var allin = active && S.pending[i] > 0 && S.pending[i] === S.chips[i];
+      r.el.classList.toggle("allin", allin);
+      r.hint.textContent = !active ? ""
+        : allin ? "올인!"
+        : "화면을 탭하면 +" + fmt(S.base);
+    });
+    var turnTxt = S.names[S.turn] + " 차례";
+    [].forEach.call(document.querySelectorAll(".pot-val"), function (e) { e.textContent = fmt(S.pot); });
+    [].forEach.call(document.querySelectorAll(".pot-turn"), function (e) {
+      e.textContent = turnTxt;
+      e.style.color = "var(" + COLORS[S.turn] + ")";
+    });
+  }
+
+  function render() {
+    seats.forEach(function (r, i) {
+      if (document.activeElement !== r.name) r.name.value = S.names[i];
+      r.chips.textContent = fmt(S.chips[i]);
+      var v = String(S.pending[i]);
+      if (r.bet.value !== v) r.bet.value = v;
+    });
+    paint();
+    renderSheet();
+  }
+
+  /* ---------- 설정 시트 ---------- */
+  var sheet = document.getElementById("sheet");
+  var fBase = document.getElementById("f-base");
+  var fStart = document.getElementById("f-start");
+  var winners = document.getElementById("winners");
+  var logEl = document.getElementById("log");
+
+  document.getElementById("pot").addEventListener("click", function () {
+    sheet.classList.add("open"); renderSheet();
+  });
+  document.getElementById("m-close").addEventListener("click", function () { sheet.classList.remove("open"); });
+  sheet.addEventListener("click", function (e) { if (e.target === sheet) sheet.classList.remove("open"); });
+
+  fBase.addEventListener("change", function () {
+    S.base = Math.max(1, parseInt(fBase.value, 10) || 1); render(); save();
+  });
+  fStart.addEventListener("change", function () {
+    S.start = Math.max(0, parseInt(fStart.value, 10) || 0); save();
+  });
+
+  document.getElementById("m-undo").addEventListener("click", undo);
+  document.getElementById("m-turn").addEventListener("click", function () {
+    S.pending[S.turn] = 0; S.turn = nextSeat(S.turn); render(); save();
+  });
+  document.getElementById("m-clearpot").addEventListener("click", function () {
+    if (!confirm("팟을 0으로 만들까요?")) return;
+    S.pot = 0; render(); save();
+  });
+  document.getElementById("m-reset").addEventListener("click", function () {
+    if (!confirm("모든 칩과 팟을 초기화할까요?")) return;
+    var names = S.names.slice(), base = S.base, start = S.start;
+    S = fresh();
+    S.names = names; S.base = base; S.start = start;
+    S.chips = [start, start, start, start];
+    render(); save();
+  });
+
+  function renderSheet() {
+    if (document.activeElement !== fBase) fBase.value = S.base;
+    if (document.activeElement !== fStart) fStart.value = S.start;
+
+    winners.innerHTML = "";
+    S.names.forEach(function (n, i) {
+      var b = document.createElement("button");
+      b.className = "mbtn win" + i;
+      b.textContent = n + " 승";
+      b.addEventListener("click", function () {
+        if (S.pot <= 0) return;
+        S.chips[i] += S.pot;
+        S.log.unshift({ seat: i, amt: -S.pot, win: true });
+        S.pot = 0;
+        render(); save();
+      });
+      winners.appendChild(b);
+    });
+
+    logEl.innerHTML = S.log.length
+      ? S.log.map(function (l) {
+          return l.win
+            ? "🏆 " + S.names[l.seat] + " 팟 " + fmt(-l.amt) + " 획득"
+            : "• " + S.names[l.seat] + " " + (l.amt > 0 ? "베팅 " + fmt(l.amt) : "패스");
+        }).join("<br>")
+      : "아직 기록 없음";
+  }
+
+  /* 더블탭 확대 방지 */
+  document.addEventListener("dblclick", function (e) { e.preventDefault(); });
+
+  render();
+})();
+</script>
+</body>
+</html>
