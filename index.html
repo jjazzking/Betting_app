@@ -100,8 +100,11 @@
     transition: transform .08s ease, filter .12s ease;
   }
   .btn:active { transform: scale(.96); }
-  .btn.ghost { flex: 0 0 30%; color: var(--dim); }
-  .btn.go { background: var(--c); color: #0b1220; }
+  .btn.ghost { flex: 0 0 22%; color: var(--dim); }
+  .btn.check { flex: 0 0 26%; box-shadow: inset 0 0 0 2px rgba(255,255,255,.16); }
+  .btn.go { flex: 1; background: var(--c); color: #0b1220; }
+  .btn:disabled { opacity: .28; box-shadow: none; }
+  .btn:disabled:active { transform: none; }
 
   /* 대기 중인 자리는 이름/칩만 남기고 조작부를 감춘다 */
   .waiting { display: none; font-size: 3vmin; font-weight: 700; color: var(--dim); padding: 1.5vmin; }
@@ -264,6 +267,7 @@
       '<div class="hint"></div>' +
       '<div class="row">' +
         '<button class="btn ghost act-clear">지우기</button>' +
+        '<button class="btn check act-check">체크</button>' +
         '<button class="btn go act-go">최종결정</button>' +
       '</div>' +
       '<div class="waiting">대기 중</div>';
@@ -273,7 +277,9 @@
       name: el.querySelector(".name"),
       chips: el.querySelector(".chips b"),
       bet: el.querySelector(".bet"),
-      hint: el.querySelector(".hint")
+      hint: el.querySelector(".hint"),
+      check: el.querySelector(".act-check"),
+      go: el.querySelector(".act-go")
     };
     seats.push(refs);
 
@@ -303,8 +309,13 @@
       if (i !== S.turn) return;
       S.pending[i] = 0; render(); save();
     });
-    el.querySelector(".act-go").addEventListener("click", function () {
-      if (i !== S.turn) return;
+    /* 체크: 걸지 않고 그대로 다음 사람에게 */
+    refs.check.addEventListener("click", function () {
+      if (i !== S.turn || S.pending[i] > 0) return;
+      commit(i);
+    });
+    refs.go.addEventListener("click", function () {
+      if (i !== S.turn || S.pending[i] <= 0) return;
       commit(i);
     });
   });
@@ -325,7 +336,7 @@
     S.turn = nextSeat(i);
     document.activeElement && document.activeElement.blur();
     render(); save();
-    if (navigator.vibrate) navigator.vibrate(amt > 0 ? [12, 40, 12] : 8);
+    if (navigator.vibrate) navigator.vibrate(amt > 0 ? [12, 40, 12] : 20);
   }
 
   function undo() {
@@ -343,11 +354,17 @@
     seats.forEach(function (r, i) {
       var active = i === S.turn;
       r.el.classList.toggle("active", active);
-      var allin = active && S.pending[i] > 0 && S.pending[i] === S.chips[i];
+      var bet = S.pending[i];
+      var allin = active && bet > 0 && bet === S.chips[i];
       r.el.classList.toggle("allin", allin);
+      /* 걸어둔 금액이 있으면 최종결정만, 0이면 체크만 누를 수 있다 */
+      r.check.disabled = bet > 0;
+      r.go.disabled = bet <= 0;
       r.hint.textContent = !active ? ""
         : allin ? "올인!"
-        : "화면을 탭하면 +" + fmt(S.base);
+        : bet > 0 ? "최종결정하면 팟으로"
+        : S.chips[i] <= 0 ? "칩 없음 · 체크만 가능"
+        : "탭하면 +" + fmt(S.base) + " · 안 걸면 체크";
     });
     var turnTxt = S.names[S.turn] + " 차례";
     [].forEach.call(document.querySelectorAll(".pot-val"), function (e) { e.textContent = fmt(S.pot); });
@@ -428,7 +445,7 @@
       ? S.log.map(function (l) {
           return l.win
             ? "🏆 " + S.names[l.seat] + " 팟 " + fmt(-l.amt) + " 획득"
-            : "• " + S.names[l.seat] + " " + (l.amt > 0 ? "베팅 " + fmt(l.amt) : "패스");
+            : "• " + S.names[l.seat] + " " + (l.amt > 0 ? "베팅 " + fmt(l.amt) : "체크");
         }).join("<br>")
       : "아직 기록 없음";
   }
