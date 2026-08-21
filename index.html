@@ -127,7 +127,7 @@
   #pot:active { filter: brightness(1.25); }
   .pot-face { display: flex; flex-direction: column; align-items: center; line-height: 1.05; }
   .pot-face.flip { transform: rotate(180deg); }
-  .pot-label { font-size: 2.4vmin; letter-spacing: .28em; color: var(--dim); }
+  .pot-label { font-size: 2.4vmin; letter-spacing: .12em; color: var(--dim); }
   .pot-val { font-size: 6.2vmin; font-weight: 800; font-variant-numeric: tabular-nums; }
   .pot-turn { font-size: 2.2vmin; font-weight: 700; margin-top: .2vmin; }
 
@@ -162,6 +162,9 @@
   .mbtn.win2 { background: var(--p2); color: #0b1220; }
   .mbtn.win3 { background: var(--p3); color: #0b1220; }
   .mbtn.danger { color: #fca5a5; }
+  .mbtn.primary { padding: 16px; font-size: 16px; background: var(--txt); color: #0b1220; }
+  .note { font-size: 12px; color: var(--dim); line-height: 1.5; margin-top: -6px; }
+  .hand-no { font-size: 13px; color: var(--dim); font-weight: 600; }
   .log { font-size: 12px; color: var(--dim); line-height: 1.7; max-height: 22vh; overflow-y: auto; }
 </style>
 </head>
@@ -189,7 +192,10 @@
 
 <div id="sheet">
   <div class="card">
-    <h2>설정 / 정산</h2>
+    <h2>설정 / 정산 <span class="hand-no" id="hand-no"></span></h2>
+
+    <button class="mbtn primary" id="m-newhand">새 판 시작</button>
+    <div class="note">칩은 그대로 두고 팟 · 베팅 · 기록을 비우고, 선(먼저 시작하는 사람)을 한 칸 넘깁니다.</div>
 
     <div class="field">
       <label for="f-base">기본베팅 (탭 1회)</label>
@@ -208,7 +214,7 @@
       <button class="mbtn" id="m-undo">↩︎ 마지막 베팅 취소</button>
       <button class="mbtn" id="m-turn">▶︎ 턴 넘기기</button>
       <button class="mbtn danger" id="m-clearpot">팟 0으로</button>
-      <button class="mbtn danger" id="m-reset">게임 초기화</button>
+      <button class="mbtn danger" id="m-reset">게임 전체 초기화</button>
     </div>
 
     <h3>기록</h3>
@@ -236,6 +242,8 @@
       pending: [0, 0, 0, 0],
       pot: 0,
       turn: 0,
+      hand: 1,        // 몇 번째 판인지
+      first: 0,       // 이번 판을 먼저 시작한 자리(판마다 시계방향으로 이동)
       base: 100,
       start: 1000,
       log: []
@@ -339,6 +347,20 @@
     if (navigator.vibrate) navigator.vibrate(amt > 0 ? [12, 40, 12] : 20);
   }
 
+  /* 칩은 유지한 채 팟·베팅·기록만 비우고 다음 판으로 */
+  function newHand() {
+    if (S.pot > 0 && !confirm("팟에 " + fmt(S.pot) + "이 남아 있습니다.\n지급하지 않고 새 판을 시작할까요?")) return;
+    S.pending = [0, 0, 0, 0];
+    S.pot = 0;
+    S.log = [];
+    S.hand += 1;
+    S.first = nextSeat(S.first);
+    S.turn = S.first;
+    sheet.classList.remove("open");
+    render(); save();
+    if (navigator.vibrate) navigator.vibrate([10, 30, 10, 30, 10]);
+  }
+
   function undo() {
     var last = S.log.shift();
     if (!last) return;
@@ -367,6 +389,7 @@
         : "탭하면 +" + fmt(S.base) + " · 안 걸면 체크";
     });
     var turnTxt = S.names[S.turn] + " 차례";
+    [].forEach.call(document.querySelectorAll(".pot-label"), function (e) { e.textContent = S.hand + "판 · POT"; });
     [].forEach.call(document.querySelectorAll(".pot-val"), function (e) { e.textContent = fmt(S.pot); });
     [].forEach.call(document.querySelectorAll(".pot-turn"), function (e) {
       e.textContent = turnTxt;
@@ -391,6 +414,7 @@
   var fStart = document.getElementById("f-start");
   var winners = document.getElementById("winners");
   var logEl = document.getElementById("log");
+  var handNo = document.getElementById("hand-no");
 
   document.getElementById("pot").addEventListener("click", function () {
     sheet.classList.add("open"); renderSheet();
@@ -405,6 +429,7 @@
     S.start = Math.max(0, parseInt(fStart.value, 10) || 0); save();
   });
 
+  document.getElementById("m-newhand").addEventListener("click", newHand);
   document.getElementById("m-undo").addEventListener("click", undo);
   document.getElementById("m-turn").addEventListener("click", function () {
     S.pending[S.turn] = 0; S.turn = nextSeat(S.turn); render(); save();
@@ -414,7 +439,7 @@
     S.pot = 0; render(); save();
   });
   document.getElementById("m-reset").addEventListener("click", function () {
-    if (!confirm("모든 칩과 팟을 초기화할까요?")) return;
+    if (!confirm("칩·팟·판 수까지 전부 처음 상태로 되돌릴까요?")) return;
     var names = S.names.slice(), base = S.base, start = S.start;
     S = fresh();
     S.names = names; S.base = base; S.start = start;
@@ -423,6 +448,7 @@
   });
 
   function renderSheet() {
+    handNo.textContent = S.hand + "판째 · 선 " + S.names[S.first];
     if (document.activeElement !== fBase) fBase.value = S.base;
     if (document.activeElement !== fStart) fStart.value = S.start;
 
